@@ -63,7 +63,10 @@ field — e.g. `fields = ##title,link,content` (or `>content` to blockquote it).
 Long posts are automatically split across multiple messages (Discord caps a
 single message at 2000 characters). Split messages get a small subtext marker
 (`... continuing in next message` / `... continued from previous message`) so
-readers can tell. To cap how many messages one item may produce, set
+readers can tell. Every part after the first is sent as a reply to the first
+part, so Discord shows the post's opening line above each continuation, and the
+parts are spaced by `send_interval` (see below) so Discord keeps them in order.
+To cap how many messages one item may produce, set
 `max_messages` on the feed (or `channelname.max_messages` per channel). The
 default is `0` = unlimited; a positive value keeps that many messages and marks
 the last one `... post truncated`.

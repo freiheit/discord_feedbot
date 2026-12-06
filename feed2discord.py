@@ -770,7 +770,8 @@ async def _send_channel_batches(sends_by_channel, feed, FEED):
 
 async def actually_send_message(channel, message, FEED, feed):
     """Send one message to Discord, splitting long output into multiple messages
-    and publishing if configured. Called by _send_channel_batches()."""
+    and publishing if configured.  Parts after the first are replies to the first,
+    spaced by send_interval. Called by _send_channel_batches()."""
     await maybe_send_typing(FEED, feed, [channel])
 
     chunks = _split_message(message)
@@ -789,6 +790,8 @@ async def actually_send_message(channel, message, FEED, feed):
 
     total = len(chunks)
     publish = config["MAIN"].getint("publish", FEED.getint("publish", 0)) >= 1 and channel["object"].is_news()
+    interval = FEED.getint(channel["name"] + ".send_interval", FEED.getint("send_interval", 3))
+    first_msg = None
 
     logger.debug("%s:%s:actually sending message in %d part(s)", feed, channel["name"], total)
     for i, chunk in enumerate(chunks):
@@ -803,10 +806,16 @@ async def actually_send_message(channel, message, FEED, feed):
             parts.append(POST_TRUNCATED)
         body = "\n".join(parts)
 
-        if i > 0:
-            # Small gap between parts so a burst doesn't trip Discord's rate limit.
-            await asyncio.sleep(1)
-        msg = await channel["object"].send(body)
+        if first_msg is None:
+            msg = first_msg = await channel["object"].send(body)
+        else:
+            # Same pause as between items so Discord doesn't reorder the burst.
+            if interval > 0:
+                await asyncio.sleep(interval)
+            # Reply to the first part so readers see the parts belong together.
+            msg = await channel["object"].send(
+                body, reference=first_msg.to_reference(fail_if_not_exists=False), mention_author=False
+            )
 
         # if publish=1, channel is news/announcement and we have manage_messages,
         # then "publish" so it goes to all servers
