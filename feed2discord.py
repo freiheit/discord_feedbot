@@ -686,11 +686,19 @@ def process_field(field, item, FEED, channel):
 # Discord's hard per-message limit is 2000 characters; keep some headroom.
 MESSAGE_CHUNK_LIMIT = 1900
 
-# Subtext (-#) markers added to multi-message posts so readers can see a message
-# was split.  Short enough that adding them to a chunk stays under the 2000 limit.
-CONTINUED_FROM = "-# ... continued from previous message"
-CONTINUING_NEXT = "-# continuing in next message ..."
-POST_TRUNCATED = "-# ... post truncated"
+
+def _part_footer(i, total, truncated):
+    """Subtext (-#) footer marking part i (0-based) of a split post, or "" if none needed.
+
+    Short enough that adding it to a chunk stays under the 2000 limit.  Called by
+    actually_send_message().
+    """
+    notes = []
+    if total > 1:
+        notes.append("Part %d of %d" % (i + 1, total))
+    if truncated and i == total - 1:
+        notes.append("post truncated")
+    return "-# " + " · ".join(notes) if notes else ""
 
 
 def _split_message(text, limit=MESSAGE_CHUNK_LIMIT):
@@ -770,8 +778,8 @@ async def _send_channel_batches(sends_by_channel, feed, FEED):
 
 async def actually_send_message(channel, message, FEED, feed):
     """Send one message to Discord, splitting long output into multiple messages
-    and publishing if configured.  Parts after the first are replies to the first,
-    spaced by send_interval. Called by _send_channel_batches()."""
+    and publishing if configured.  Parts are numbered and spaced by part_interval.
+    Called by _send_channel_batches()."""
     await maybe_send_typing(FEED, feed, [channel])
 
     chunks = _split_message(message)
@@ -790,32 +798,17 @@ async def actually_send_message(channel, message, FEED, feed):
 
     total = len(chunks)
     publish = config["MAIN"].getint("publish", FEED.getint("publish", 0)) >= 1 and channel["object"].is_news()
-    interval = FEED.getint(channel["name"] + ".send_interval", FEED.getint("send_interval", 3))
-    first_msg = None
+    interval = FEED.getint(channel["name"] + ".part_interval", FEED.getint("part_interval", 5))
 
     logger.debug("%s:%s:actually sending message in %d part(s)", feed, channel["name"], total)
     for i, chunk in enumerate(chunks):
-        # Add subtext markers so readers can tell a post was split.
-        parts = []
-        if i > 0:
-            parts.append(CONTINUED_FROM)
-        parts.append(chunk)
-        if i < total - 1:
-            parts.append(CONTINUING_NEXT)
-        elif truncated:
-            parts.append(POST_TRUNCATED)
-        body = "\n".join(parts)
+        footer = _part_footer(i, total, truncated)
+        body = chunk + "\n" + footer if footer else chunk
 
-        if first_msg is None:
-            msg = first_msg = await channel["object"].send(body)
-        else:
-            # Same pause as between items so Discord doesn't reorder the burst.
-            if interval > 0:
-                await asyncio.sleep(interval)
-            # Reply to the first part so readers see the parts belong together.
-            msg = await channel["object"].send(
-                body, reference=first_msg.to_reference(fail_if_not_exists=False), mention_author=False
-            )
+        if i > 0 and interval > 0:
+            # Pause between parts so Discord (and follower servers) keep them in order.
+            await asyncio.sleep(interval)
+        msg = await channel["object"].send(body)
 
         # if publish=1, channel is news/announcement and we have manage_messages,
         # then "publish" so it goes to all servers

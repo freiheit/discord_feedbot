@@ -61,15 +61,14 @@ field — e.g. `fields = ##title,link,content` (or `>content` to blockquote it).
 
 ## The full content is longer than one Discord message. What happens?
 Long posts are automatically split across multiple messages (Discord caps a
-single message at 2000 characters). Split messages get a small subtext marker
-(`... continuing in next message` / `... continued from previous message`) so
-readers can tell. Every part after the first is sent as a reply to the first
-part, so Discord shows the post's opening line above each continuation, and the
-parts are spaced by `send_interval` (see below) so Discord keeps them in order.
-To cap how many messages one item may produce, set
-`max_messages` on the feed (or `channelname.max_messages` per channel). The
-default is `0` = unlimited; a positive value keeps that many messages and marks
-the last one `... post truncated`.
+single message at 2000 characters). Each part ends with a small subtext marker
+(`Part 1 of 3`, `Part 2 of 3`, ...) so readers can tell. Parts are sent
+`part_interval` seconds apart (default 5) so Discord, and servers following an
+announcement channel, keep them in order; set it on a feed (or
+`channelname.part_interval` per channel). To cap how many messages one item may
+produce, set `max_messages` on the feed (or `channelname.max_messages` per
+channel). The default is `0` = unlimited; a positive value keeps that many
+messages and marks the last one `post truncated`.
 
 ## In what order are new entries posted?
 Oldest first, newest last. When a poll finds several new entries (including on a
